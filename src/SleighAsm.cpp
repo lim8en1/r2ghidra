@@ -37,7 +37,7 @@ void SleighAsm::initInner(RIO *io, const std::string &id) {
 	loader = std::move (AsmLoadImage (io));
 	docstorage = std::move (DocumentStorage ());
 	resolveArch (id);
-	buildSpecfile (docstorage);
+	buildSpecfile (docstorage, id);
 	context = std::move(ContextInternal ());
 	// sleigh only loads the .sla while the translator is uninitialized, so a language switch needs a new one
 	trans = std::make_unique<R2Sleigh> (&loader, &context);
@@ -198,10 +198,10 @@ void SleighAsm::parseProcConfig(DocumentStorage &store) {
  * From sleigh_arch.cc's buildSpecFile()
  * This function is used to fill DocumentStorage with sleigh files.
  */
-void SleighAsm::buildSpecfile(DocumentStorage &store)
+void SleighAsm::buildSpecfile(DocumentStorage &store, const std::string &id)
 {
 	const LanguageDescription &language(description[languageindex]);
-	std::string compiler = sleigh_id.substr(sleigh_id.rfind(':') + 1);
+	std::string compiler = id.substr(id.rfind(':') + 1);
 	const CompilerTag &compilertag(language.getCompiler(compiler));
 
 	std::string processorfile;

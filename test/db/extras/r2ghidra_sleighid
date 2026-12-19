@@ -747,3 +747,22 @@ JVM:BE:32:default
 JVM:BE:32:default:
 EOF
 RUN
+
+NAME=sleighid explicit compiler spec drives the register profile
+FILE=malloc://64
+ARGS=-a r2ghidra -b 32
+CMDS=<<EOF
+wx 90
+e asm.cpu=x86:LE:64:default:gcc
+e asm.bits=64
+ao 1~mnemonic
+arp~=A0,=A1,=A2,=A3
+EOF
+EXPECT=<<EOF
+mnemonic: nop
+=A0	rdi
+=A1	rsi
+=A2	rdx
+=A3	rcx
+EOF
+RUN

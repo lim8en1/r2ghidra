@@ -227,7 +227,7 @@ private:
 	void collectSpecfiles(void);
 	void scanSleigh(const string &rootpath);
 	void resolveArch(const string &archid);
-	void buildSpecfile(DocumentStorage &store);
+	void buildSpecfile(DocumentStorage &store, const std::string &id);
 	void parseProcConfig(DocumentStorage &store);
 	void parseCompConfig(DocumentStorage &store);
 	void loadLanguageDescription(const string &specfile);
