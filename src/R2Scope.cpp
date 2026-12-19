@@ -389,7 +389,9 @@ struct FunctionVars {
 			}
 
 			// Array extents do not prove that adjacent stack storage is unaliased.
-			if (!var->isarg && type->getMetatype () == TYPE_ARRAY && arch->alias_block_level > 1) {
+			// Only the decompiled function's own locals matter, a callee's must not change its analysis.
+			if (!var->isarg && type->getMetatype () == TYPE_ARRAY && arch->alias_block_level > 1
+					&& arch->isTargetFunction (fcn->addr)) {
 				arch->alias_block_level = 1;
 			}
 			ranges.insertRange (sa.getSpace (), sa.getOffset (), last);
@@ -807,7 +809,9 @@ FunctionSymbol *R2Scope::registerFunction(RAnalFunction *fcn) const {
 		markNoReturn (funcsym, noreturnHasNoArgs (core, fcn, fcn_name));
 	}
 #if R2_ABIVERSION >= 163
-	if (funcsym && r_config_get_b (core->config, "r2ghidra.inline") && r_anal_function_is_inline (fcn)) {
+	// the target itself is never inlined into anything here, marking it only adds a warning header
+	if (funcsym && r_config_get_b (core->config, "r2ghidra.inline") && r_anal_function_is_inline (fcn)
+			&& fcn->addr != arch->getTargetFunction ()) {
 		if (Funcdata *fd = funcsym->getFunction ()) {
 			fd->getFuncProto ().setInline (true);
 		}

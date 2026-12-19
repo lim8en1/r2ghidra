@@ -680,6 +680,7 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 	arch.init (store);
 
 	auto faddr = Address(arch.getDefaultCodeSpace (), function->addr);
+	arch.setTargetFunction (function->addr);
 	Funcdata *func = arch.symboltab->getGlobalScope ()->findFunction(faddr);
 	arch.print->setOutputStream (&out_stream);
 	arch.setPrintLanguage ("r2-c-language");

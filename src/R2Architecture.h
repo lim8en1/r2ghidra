@@ -24,6 +24,7 @@ private:
 	std::vector<std::string> warnings;
 
 	bool rawptr = false;
+	ut64 targetAddr = UT64_MAX; // entry of the function being decompiled, UT64_MAX when unknown
 
 	void loadRegisters(const Translate *translate);
 	const VarnodeData *registerVarnodeFromR2Reg(const char *regname);
@@ -47,6 +48,11 @@ public:
 	static const std::vector<LanguageDescription> &getLanguageDescriptions();
 
 	void setRawPtr(bool rawptr) { this->rawptr = rawptr; }
+	// Callees get registered while the target is decompiled; settings that only
+	// make sense for the target itself check this.
+	void setTargetFunction(ut64 addr) { targetAddr = addr; }
+	bool isTargetFunction(ut64 addr) const { return targetAddr == UT64_MAX || targetAddr == addr; }
+	ut64 getTargetFunction() const { return targetAddr; }
 
 protected:
 	Translate *buildTranslator(DocumentStorage &store) override;
