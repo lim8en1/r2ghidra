@@ -82,6 +82,9 @@ static void FillHarvestVar(R2Architecture &arch, const std::string &name, bool n
 }
 
 // C type spellings can change register classes without changing the value size.
+// Storage is assigned left to right, so when one parameter's type has no r2
+// spelling the ones before it can still be checked; only the full signature
+// (and the parameters from the failing one on) is lost.
 static bool PrototypeStorageMatches(R2Architecture &arch, const FuncProto &proto, std::vector<bool> &paramsMatch) {
 	PrototypePieces pieces;
 	proto.getPieces (pieces);
@@ -94,8 +97,10 @@ static bool PrototypeStorageMatches(R2Architecture &arch, const FuncProto &proto
 	};
 	pieces.outtype = roundTrip (pieces.outtype);
 	if (!pieces.outtype) {
-		return false;
+		return false; // the return type can add a hidden pointer that shifts every parameter
 	}
+	bool complete = true;
+	int4 checked = proto.numParams ();
 	for (int4 i = 0; i < proto.numParams (); i++) {
 		ProtoParameter *param = proto.getParam (i);
 		if (param->isHiddenReturn () || param->isIndirectStorage ()) {
@@ -103,9 +108,12 @@ static bool PrototypeStorageMatches(R2Architecture &arch, const FuncProto &proto
 		}
 		pieces.intypes[i] = roundTrip (pieces.intypes[i]);
 		if (!pieces.intypes[i]) {
-			return false;
+			complete = false;
+			checked = i;
+			break;
 		}
 	}
+	pieces.intypes.resize (checked);
 	std::vector<ParameterPieces> assigned;
 	try {
 		pieces.model->assignParameterStorage (pieces, assigned, false);
@@ -115,7 +123,6 @@ static bool PrototypeStorageMatches(R2Architecture &arch, const FuncProto &proto
 	if (assigned.size () != pieces.intypes.size () + 1) {
 		return false;
 	}
-	bool complete = true;
 	for (size_t i = 0; i < assigned.size (); i++) {
 		ProtoParameter *param = i ? proto.getParam (i - 1) : proto.getOutput ();
 		const ParameterPieces &piece = assigned[i];
