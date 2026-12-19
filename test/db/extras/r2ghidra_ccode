@@ -53,3 +53,23 @@ EXPECT=<<EOF
     return (int64_t)(int)arg1 + 0x100000000;
 EOF
 RUN
+
+NAME=ccode sanitizes typed global variable names
+FILE=bins/dectest64
+CMDS=<<EOF
+aaa
+"td struct MyGlobal { int32_t val; };"
+s 0x404050
+avg-
+avg MyGlobal obj.my.global
+s sym.get_global_var
+e r2ghidra.ccode=true
+pdg~return
+e r2ghidra.ccode=false
+pdg~return
+EOF
+EXPECT=<<EOF
+    return obj_my_global.val;
+    return obj.my.global.val;
+EOF
+RUN

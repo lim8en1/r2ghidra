@@ -941,13 +941,16 @@ Symbol *R2Scope::registerGlobalVar(RFlagItem *glob, const char *type_str) const 
 		return nullptr;
 	}
 
-	const char *name = (core->flags->realnames && glob->realname)
+	// same naming rules as registerFlag: ccode wants the realname, made a legal C identifier
+	const bool ccode = r_config_get_b (core->config, "r2ghidra.ccode");
+	const char *name = ((core->flags->realnames || ccode) && glob->realname)
 		? glob->realname : glob->name;
+	const std::string clean = ccode ? sanitizeCName (name) : std::string (name ? name : "");
 	if (type->getSize () > 0 && addr + type->getSize () - 1 < addr) {
-		arch->addWarning ("Global " + to_string (name) + " extends beyond the end of the address space");
+		arch->addWarning ("Global " + clean + " extends beyond the end of the address space");
 		return nullptr;
 	}
-	SymbolEntry *entry = cache->addSymbol (name, type,
+	SymbolEntry *entry = cache->addSymbol (clean, type,
 		Address (arch->getDefaultCodeSpace (), addr), Address ());
 	if (!entry) {
 		return nullptr;
@@ -1026,7 +1029,9 @@ LabSymbol *R2Scope::queryR2FunctionLabel(const Address &addr) const {
 	}
 	const char *label = r_anal_function_get_label_at (fcn, addr.getOffset());
 	if (label != nullptr) {
-		return cache->addCodeLabel (addr, label);
+		// labels such as `label.0` are printed as goto targets, so ccode needs them legal too
+		const bool ccode = r_config_get_b (core->config, "r2ghidra.ccode");
+		return cache->addCodeLabel (addr, ccode ? sanitizeCName (label) : std::string (label));
 	}
 	return nullptr;
 }
