@@ -88,7 +88,10 @@ CV cfg_var_casts      ("casts",       "false",    "Show type casts where needed"
 CV cfg_var_ccode      ("ccode",       "false",    "Emit clean C identifiers (bare import names, no fcn./sub. prefixes)");
 CV cfg_var_deadcode   ("deadcode",    "false",    "Include unused code and removed p-code metadata");
 CV cfg_var_fixups     ("fixups",      "false",    "Apply pcode fixups");
+#if R2_ABIVERSION >= 163
+// R2Scope only honours this where r2 has function attributes (afia)
 CV cfg_var_inline     ("inline",      "true",     "Inline functions marked with the inline attribute");
+#endif
 CV cfg_var_varargs    ("varargs",     "false",    "Recover printf-family varargs from literal format strings");
 CV cfg_var_vaformats  ("varargs.formats", "",     "Extra printf-style formatters for vararg recovery (bare names, comma separated)");
 CV cfg_var_roprop     ("roprop",      "0",        "Propagate read-only constants (0=off,1=symbols only,2=pointer scan,3=read-only maps,4=force)");
@@ -744,6 +747,7 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 	arch.getCore()->sleepEnd ();
 	if (res < 0) {
 		R_LOG_WARN ("break");
+		capture = nullptr; // an interrupted analysis leaves a partial snapshot, do not export it
 	}
 	if (cfg_var_verbose.GetBool (core->config)) {
 		for (const auto &warning : arch.getWarnings()) {
@@ -1173,17 +1177,23 @@ static void Disassemble(RCore *core, ut64 ops) {
 	AssemblyRaw assememit (out);
 
 	Address addr (trans->getDefaultCodeSpace(), core->addr);
-	for (ut64 i = 0; i < ops; i++) {
-		try {
-			trans->printAssembly (assememit, addr);
-			auto length = trans->oneInstruction (emit, addr);
-			addr = addr + length;
-		} catch (const BadDataError &error) {
-			std::stringstream ss;
-			addr.printRaw (ss);
-			R_LOG_ERROR ("%s: invalid", ss.str ().c_str ());
-			addr = addr + trans->getAlignment();
+	try {
+		for (ut64 i = 0; i < ops; i++) {
+			try {
+				trans->printAssembly (assememit, addr);
+				auto length = trans->oneInstruction (emit, addr);
+				addr = addr + length;
+			} catch (const BadDataError &error) {
+				std::stringstream ss;
+				addr.printRaw (ss);
+				R_LOG_ERROR ("%s: invalid", ss.str ().c_str ());
+				addr = addr + trans->getAlignment();
+			}
 		}
+	} catch (...) {
+		// keep the instructions already disassembled before the caller reports the error
+		r_cons_print (core->cons, out.str ().c_str ());
+		throw;
 	}
 	r_cons_print (core->cons, out.str ().c_str ());
 }

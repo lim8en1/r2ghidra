@@ -34,6 +34,11 @@ void SleighAsm::initInner(RIO *io, const std::string &id) {
 	// drop the old translator before its loader and context are replaced, a throw below must not leave a half-built one reachable
 	trans.reset ();
 	sleigh_id.clear ();
+	// not every spec sets these (Dalvik and data pspecs have no programcounter), so do not carry the old language's
+	pc_name.clear ();
+	sp_name.clear ();
+	arg_names.clear ();
+	ret_names.clear ();
 	loader = std::move (AsmLoadImage (io));
 	docstorage = std::move (DocumentStorage ());
 	resolveArch (id);

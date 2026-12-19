@@ -586,7 +586,7 @@ static void override_format_call(RCore *core, R2Architecture &arch, Funcdata *gh
 	}
 	const char *cc = r_anal_cc_func (core->anal, callee.c_str ());
 	const char *freg = r_anal_cc_argloc (core->anal, cc, sig.firstVararg - 1, 0, 0);
-	if (!freg && !r_anal_cc_exist (core->anal, cc)) {
+	if (!freg && (!cc || !r_anal_cc_exist (core->anal, cc))) {
 		// the C parsers stamp cc=cdecl on every td/to prototype, and cdecl is undefined outside x86-32
 		cc = r_anal_cc_default (core->anal);
 		freg = r_anal_cc_argloc (core->anal, cc, sig.firstVararg - 1, 0, 0);

@@ -95,9 +95,13 @@ static void removeRelocRanges(RCoreLock &core, RangeList &list, AddrSpace *space
 	const ut64 width = (core->rasm->config->bits == 64)? 8: 4;
 	auto removeRelocRange = [&list, space, width](const RBinReloc *reloc) {
 		const ut64 at = reloc->vaddr;
-		if (at && at != UT64_MAX) {
-			list.removeRange (space, at, at + width - 1);
+		const uintb highest = space->getHighest ();
+		if (!at || at == UT64_MAX || at > highest) {
+			return;
 		}
+		// clamp so a reloc at the top of the space cannot wrap into last < first
+		const uintb last = (highest - at < width - 1)? highest: at + width - 1;
+		list.removeRange (space, at, last);
 	};
 	RBinReloc *reloc;
 #if R2_ABIVERSION >= 136
