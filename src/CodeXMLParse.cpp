@@ -273,7 +273,7 @@ static void ParseNode(RXmlNode *node, ParseCodeXMLContext *ctx, std::ostream &st
 	if (name && !strcmp(name, "break")) {
 		stream << "\n";
 		int indent = rxml_dom_attr_int(node, "indent", 0);
-		stream << std::string(indent, ' ');
+		stream << std::string(indent > 0 ? indent : 0, ' ');
 	} else if (name) {
 		auto it = annotators.find(name);
 		if (it != annotators.end()) {
@@ -299,7 +299,32 @@ static void ParseNode(RXmlNode *node, ParseCodeXMLContext *ctx, std::ostream &st
 	}
 }
 
+// rxml_dom_parse stops at the first error and still returns the partial
+// tree, so run the tokenizer over the document first to reject truncated or
+// malformed XML instead of rendering half a function.
+static bool XmlWellFormed(const char *xml) {
+	RXml *rx = r_xml_new (1024);
+	if (!rx) {
+		return false;
+	}
+	bool ok = true;
+	for (const char *p = xml; *p; p++) {
+		if (r_xml_parse (rx, *p) < 0) {
+			ok = false;
+			break;
+		}
+	}
+	if (ok && r_xml_eof (rx) != R_XML_OK) {
+		ok = false;
+	}
+	r_xml_free (rx);
+	return ok;
+}
+
 R_API RCodeMeta *ParseCodeXML(ghidra::Funcdata *func, const char *xml) {
+	if (!xml || !XmlWellFormed (xml)) {
+		return nullptr;
+	}
 	RXmlNode *doc = rxml_dom_parse(xml);
 	if (!doc) {
 		return nullptr;
