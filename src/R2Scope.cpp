@@ -82,6 +82,50 @@ static std::string sanitizeCName(const char *raw) {
 	return ident;
 }
 
+static bool isImportName(const char *name) {
+	if (!name) {
+		return false;
+	}
+	for (const char *prefix : { "sym.imp.", "loc.imp.", "imp.", "sub." }) {
+		if (!strncmp (name, prefix, strlen (prefix))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// sanitizeCName is many-to-one (sym.a_b and sym.a.b both become a_b), and Ghidra
+// prints display names without deduplicating them, so a second symbol taking an
+// already used name gets its address appended. Imports and stubs of one name are
+// the same callee and keep sharing it. Which symbol gets the bare name follows
+// query order; the decompiled function is registered first, so it always does.
+std::string R2Scope::uniqueCName(const char *display, const char *r2name, ut64 addr) const {
+	std::string clean = sanitizeCName (display);
+	const bool import = isImportName (r2name);
+	auto it = cNames.find (clean);
+	if (it == cNames.end ()) {
+		cNames.emplace (clean, std::make_pair (addr, import));
+		return clean;
+	}
+	if (it->second.first == addr || (import && it->second.second)) {
+		return clean;
+	}
+	char suffix[32];
+	snprintf (suffix, sizeof (suffix), "_%" PFMT64x, addr);
+	std::string unique = clean + suffix;
+	while (true) {
+		auto u = cNames.find (unique);
+		if (u == cNames.end ()) {
+			cNames.emplace (unique, std::make_pair (addr, import));
+			return unique;
+		}
+		if (u->second.first == addr) {
+			return unique;
+		}
+		unique += "_";
+	}
+}
+
 R2Scope::R2Scope(R2Architecture *arch)
 		: Scope (0, "", arch, this),
 		  arch (arch),
@@ -694,7 +738,7 @@ FunctionSymbol *R2Scope::registerFunction(RAnalFunction *fcn) const {
 		}
 	}
 
-	std::string fcn_display = ccode ? sanitizeCName (fcn_name) : fcn_name;
+	std::string fcn_display = ccode ? uniqueCName (fcn_name, fcn->name, fcn->addr) : fcn_name;
 	const char *fcn_display_name = fcn_display.c_str ();
 
 	auto functionElement = child (&doc, "function", {
@@ -839,7 +883,7 @@ FunctionSymbol *R2Scope::registerFunctionFlag(RFlagItem *flag) const {
 		? flag->realname : flag->name;
 	std::string clean = name;
 	if (ccode) {
-		clean = sanitizeCName (name);
+		clean = uniqueCName (name, flag->name, flag->addr);
 	}
 	FunctionSymbol *funcsym = cache->addFunction (Address (arch->getDefaultCodeSpace (), flag->addr), clean.c_str ());
 	if (r_anal_noreturn_at (core->anal, flag->addr)) {
@@ -887,7 +931,7 @@ Symbol *R2Scope::registerFlag(RFlagItem *flag) const {
 	const char *name = ((core->flags->realnames || ccode) && flag->realname) ? flag->realname : flag->name;
 	std::string clean = name;
 	if (ccode) {
-		clean = sanitizeCName (name);
+		clean = uniqueCName (name, flag->name, flag->addr);
 	}
 
 	const ut64 at = flag->addr;
@@ -955,7 +999,7 @@ Symbol *R2Scope::registerGlobalVar(RFlagItem *glob, const char *type_str) const 
 	const bool ccode = r_config_get_b (core->config, "r2ghidra.ccode");
 	const char *name = ((core->flags->realnames || ccode) && glob->realname)
 		? glob->realname : glob->name;
-	const std::string clean = ccode ? sanitizeCName (name) : std::string (name ? name : "");
+	const std::string clean = ccode ? uniqueCName (name, glob->name, addr) : std::string (name ? name : "");
 	if (type->getSize () > 0 && addr + type->getSize () - 1 < addr) {
 		arch->addWarning ("Global " + clean + " extends beyond the end of the address space");
 		return nullptr;
@@ -1041,7 +1085,7 @@ LabSymbol *R2Scope::queryR2FunctionLabel(const Address &addr) const {
 	if (label != nullptr) {
 		// labels such as `label.0` are printed as goto targets, so ccode needs them legal too
 		const bool ccode = r_config_get_b (core->config, "r2ghidra.ccode");
-		return cache->addCodeLabel (addr, ccode ? sanitizeCName (label) : std::string (label));
+		return cache->addCodeLabel (addr, ccode ? uniqueCName (label, label, addr.getOffset ()) : std::string (label));
 	}
 	return nullptr;
 }

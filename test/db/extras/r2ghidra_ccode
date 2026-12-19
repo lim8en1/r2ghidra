@@ -73,3 +73,35 @@ EXPECT=<<EOF
     return obj.my.global.val;
 EOF
 RUN
+
+NAME=ccode keeps colliding sanitized names apart but lets imports share one
+FILE=malloc://128
+ARGS=-a x86 -b 64 -e log.level=0
+CMDS=<<EOF
+wx e82b000000e836000000e841000000e84c000000c3 @ 0x10
+wx c3 @ 0x40
+wx c3 @ 0x50
+wx c3 @ 0x60
+wx c3 @ 0x70
+e r2ghidra.lang=x86:LE:64:default:gcc
+af @ 0x40
+afn sym.a_b @ 0x40
+af @ 0x50
+afn sym.a.b @ 0x50
+af @ 0x60
+afn sym.imp.puts @ 0x60
+af @ 0x70
+afn sub.puts @ 0x70
+s 0x10
+af
+afn caller
+e r2ghidra.ccode=true
+pdg~sym_a_b,puts
+EOF
+EXPECT=<<EOF
+    sym_a_b();
+    sym_a_b_50();
+    puts(s);
+    puts(s);
+EOF
+RUN

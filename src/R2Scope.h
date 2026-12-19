@@ -5,6 +5,7 @@
 #define R2GHIDRA_R2SCOPE_H
 
 #include <database.hh>
+#include <map>
 #include <memory>
 
 #include <r_types.h>
@@ -25,8 +26,11 @@ private:
 	R2Architecture *arch;
 	ScopeInternal *cache;
 	std::unique_ptr<uint8> next_id;
+	// r2ghidra.ccode: sanitized name -> (address, is import) of the first symbol that took it
+	mutable std::map<std::string, std::pair<ut64, bool>> cNames;
 
 	uint8 makeId() const { return (*next_id)++; }
+	std::string uniqueCName(const char *display, const char *r2name, ut64 addr) const;
 
 	FunctionSymbol *registerFunction(RAnalFunction *fcn) const;
 	FunctionSymbol *registerFunctionFlag(RFlagItem *flag) const;
