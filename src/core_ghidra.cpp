@@ -81,13 +81,15 @@ CV cfg_var_nl_else    ("nl.else",     "false",    "Newline before else");
 #endif
 CV cfg_var_indent     ("indent",      "4",        "Indent increment");
 CV cfg_var_linelen    ("linelen",     "120",      "Max line length");
+CV cfg_var_maxbaddata ("maxbaddata",  "4",        "Maximum bad instructions per function (0 aborts on the first)");
+CV cfg_var_skipinvalid ("skipinvalid", "false",   "Treat undecodable instructions of known size as NOPs during decompilation");
 CV cfg_var_maximplref ("maximplref",  "2",        "Maximum number of references to an expression before showing an explicit variable.");
 CV cfg_var_rawptr     ("rawptr",      "true",     "Show unknown globals as raw addresses instead of variables");
 CV cfg_var_verbose    ("verbose",     "false",    "Show verbose warning messages while decompiling");
 CV cfg_var_casts      ("casts",       "false",    "Show type casts where needed");
 CV cfg_var_ccode      ("ccode",       "false",    "Emit clean C identifiers (bare import names, no fcn./sub. prefixes)");
 CV cfg_var_deadcode   ("deadcode",    "false",    "Include unused code and removed p-code metadata");
-CV cfg_var_fixups     ("fixups",      "false",    "Apply pcode fixups");
+CV cfg_var_fixups     ("fixups",      "false",    "Infer additional tail calls from import flags and function entries");
 #if R2_ABIVERSION >= 163
 // R2Scope only honours this where r2 has function attributes (afia)
 CV cfg_var_inline     ("inline",      "true",     "Inline functions marked with the inline attribute");
@@ -674,8 +676,14 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 	if (!function) {
 		throw LowlevelError ("No function at this offset");
 	}
-	R2Architecture arch (core, cfg_var_sleighid.GetString (core->config));
+	RAnalFunction *skipInvalidIn = cfg_var_skipinvalid.GetBool (core->config)? function: nullptr;
+	R2Architecture arch (core, cfg_var_sleighid.GetString (core->config), skipInvalidIn);
 	DocumentStorage store = DocumentStorage ();
+	const ut64 maxBadData = cfg_var_maxbaddata.GetInt (core->config);
+	if (maxBadData > UT32_MAX) {
+		throw LowlevelError ("r2ghidra.maxbaddata must be between 0 and 4294967295");
+	}
+	arch.max_baddata = static_cast<uint4> (maxBadData);
 	arch.max_implied_ref = cfg_var_maximplref.GetInt (core->config);
 	arch.readonlypropagate = cfg_var_roprop.GetBool (core->config);
 	// ccode (clean C output) disables raw pointer globals so unknowns become named symbols
@@ -713,10 +721,7 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 	arch.getCore()->sleepBegin ();
 	auto action = arch.allacts.getCurrent ();
 
-	if (cfg_var_fixups.GetBool (core->config)) {
-		PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(function, func, core, arch);
-	}
-	PcodeFixupPreprocessor::fixupNoreturnCallsBeforeData(function, func, core, arch);
+	PcodeFixupPreprocessor::fixupControlFlow (function, func, core, arch, cfg_var_fixups.GetBool (core->config));
 	PcodeFixupPreprocessor::fixupResolvedIndirectCalls(function, func, core, arch);
 	if (cfg_var_ccode.GetBool (core->config)) {
 		PcodeFixupPreprocessor::fixupImportCallDeindirection(function, func, core, arch);
@@ -748,6 +753,9 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 	if (res < 0) {
 		R_LOG_WARN ("break");
 		capture = nullptr; // an interrupted analysis leaves a partial snapshot, do not export it
+	}
+	for (const auto at : arch.getSkippedInvalid ()) {
+		func->warningHeader ("Treated invalid instruction at " + hex (at) + " as a NOP");
 	}
 	if (cfg_var_verbose.GetBool (core->config)) {
 		for (const auto &warning : arch.getWarnings()) {
@@ -842,7 +850,11 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 	if (mode == DecompileMode::XML) {
 		out_stream << "<result><function>";
 		{
-			PcodeXmlEncode enc(out_stream, *func);
+			// Funcdata::findOp excludes INDIRECT operations present in the XML.
+			PcodeSnapshot live;
+			live.capture (*func);
+			live.finish ();
+			PcodeXmlEncode enc (out_stream, live);
 			func->encode(enc, 0, true, true);
 		}
 		out_stream << "</function>";
@@ -861,9 +873,14 @@ static void Decompile(RCore *core, ut64 addr, DecompileMode mode, std::stringstr
 		// XXX: Can docFunction return unindented xml??
 		arch.print->docFunction(func);
 		if (mode != DecompileMode::XML) {
-			*out_code = ParseCodeXML(func, out_stream.str().c_str ());
+			CodeOffsets offsets = CodeOffsets::Statements;
+			if (mode == DecompileMode::OFFSET) {
+				offsets = CodeOffsets::Lines;
+			} else if (mode == DecompileMode::JSON || mode == DecompileMode::DEFAULT) {
+				offsets = CodeOffsets::Tokens;
+			}
+			*out_code = ParseCodeXML (func, out_stream.str ().c_str (), offsets);
 			if (!*out_code) {
-				std::cout << out_stream.str().c_str () << std::endl;
 				throw LowlevelError ("Failed to parse XML code from Decompiler");
 			}
 			if (mode == DecompileMode::JSON) {
@@ -923,56 +940,20 @@ static void DecompileCmd (RCore *core, DecompileMode mode) {
 			}
 			break;
 		case DecompileMode::DISASM:
-			{
-#if defined(R2_ABIVERSION) && R2_ABIVERSION >= 40
-				RVecCodeMetaOffset *offsets = r_codemeta_line_offsets (code);
-				char *s = r_codemeta_print_disasm (code, offsets, core->anal);
-				r_cons_print (core->cons, s);
-				free (s);
-				RVecCodeMetaOffset_free (offsets);
-#else
-				RVector *offsets = r_codemeta_line_offsets (code);
-				char *s = r_codemeta_print_disasm (code, offsets, core->anal);
-				r_cons_print (core->cons, s);
-				free (s);
-				r_vector_free (offsets);
-#endif
-			}
-			break;
 		case DecompileMode::OFFSET:
-			{
-#if defined(R2_ABIVERSION) && R2_ABIVERSION >= 40
-				RVecCodeMetaOffset *offsets = r_codemeta_line_offsets (code);
-#if R2_VERSION_NUMBER >= 60003
-				char *s = r_codemeta_print2 (code, offsets, core->anal);
-#else
-				char *s = r_codemeta_print (code, offsets);
-#endif
-				r_cons_print (core->cons, s);
-				free (s);
-				RVecCodeMetaOffset_free (offsets);
-#else
-				RVector *offsets = r_codemeta_line_offsets (code);
-#if R2_VERSION_NUMBER >= 60003
-				char *s = r_codemeta_print2 (code, offsets, core->anal);
-#else
-				char *s = r_codemeta_print (code, offsets);
-#endif
-				r_cons_print (core->cons, s);
-				free (s);
-				r_vector_free (offsets);
-#endif
-			}
-			break;
 		case DecompileMode::DEFAULT:
 			{
-#if R2_VERSION_NUMBER >= 60003
-				char *s = r_codemeta_print2 (code, nullptr, core->anal);
-#else
-				char *s = r_codemeta_print (code, nullptr);
-#endif
+				auto *offsets = mode == DecompileMode::DEFAULT? nullptr: r_codemeta_line_offsets (code);
+				char *s = mode == DecompileMode::DISASM
+					? r_codemeta_print_disasm (code, offsets, core->anal)
+					: r_codemeta_print2 (code, offsets, core->anal);
 				r_cons_print (core->cons, s);
 				free (s);
+#if defined(R2_ABIVERSION) && R2_ABIVERSION >= 40
+				RVecCodeMetaOffset_free (offsets);
+#else
+				r_vector_free (offsets);
+#endif
 			}
 			break;
 		case DecompileMode::STATEMENTS:

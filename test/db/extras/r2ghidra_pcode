@@ -17,6 +17,18 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=pdgx includes indirect operations alongside the call at the same address
+FILE=bins/dectest64
+CMDS=<<EOF
+s main
+af
+pdgx~&seqnum,0x4011ac,is_dead="false"~?
+EOF
+EXPECT=<<EOF
+3
+EOF
+RUN
+
 NAME=pdgj exports retained p-code identities, opcodes and boolean dead state
 FILE=-
 ARGS=-a x86 -b 64
@@ -30,19 +42,21 @@ EXPECT=<<EOF
 EOF
 RUN
 
-NAME=pdgj and pdg omit an overwritten assignment without adding state labels to C
+NAME=pdgo starts at the retained assignment and pdgj maps its operand
 FILE=-
 ARGS=-a x86 -b 64
 CMDS=<<EOF
 wx b801000000b82a000000c3
 af
-pdg~return
+pdgo~return
+pdgj~{annotations[9]}
 pdgj~{pcode_ops[0].offset}
 pdgj~{pcode_ops[1].offset}
 pdg~is_dead~?
 EOF
 EXPECT=<<EOF
-    return 0x2a;
+    0x00000005    |    return 0x2a;
+{"start":40,"end":44,"type":"offset","offset":5}
 5
 10
 0
@@ -166,5 +180,106 @@ EXPECT=<<EOF
 9007199254740993
 true
 3
+EOF
+RUN
+
+# Five independent cbz branches each lead to an undecodable word.
+NAME=maxbaddata allows partial output at the configured limit
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 000100b4010100b4020100b4030100b4040100b4c0035fd6
+wx ffffffffffffffffffffffffffffffffffffffff @ 0x20
+af
+e r2ghidra.maxbaddata
+pdgj~Bad instruction count exceeded~?
+e r2ghidra.maxbaddata=5
+pdg~halt_baddata~?
+pdg~return~?
+EOF
+EXPECT=<<EOF
+4
+1
+5
+1
+EOF
+RUN
+
+NAME=maxbaddata zero aborts on the first bad instruction
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 400000b4c0035fd6ffffffff
+af
+pdg~halt_baddata~?
+e r2ghidra.maxbaddata=0
+pdgj~Bad instruction count exceeded~?
+e r2ghidra.maxbaddata=0x100000000
+pdgj~r2ghidra.maxbaddata must be between~?
+EOF
+EXPECT=<<EOF
+1
+1
+1
+EOF
+RUN
+
+NAME=skipinvalid treats known ARM64 instructions as NOPs only when enabled
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 200080d2ffffffff400580d2c0035fd6
+af
+e r2ghidra.skipinvalid
+pdg~halt_baddata~?
+e r2ghidra.skipinvalid=true
+e r2ghidra.maxbaddata=0
+pdg~Treated invalid
+pdg~return
+pdgj~as a NOP~?
+p8 4 @ 4
+e r2ghidra.skipinvalid=false
+pdgj~Bad instruction count exceeded~?
+EOF
+EXPECT=<<EOF
+false
+1
+//WARNING: Treated invalid instruction at 0x4 as a NOP
+    return 0x2a;
+1
+ffffffff
+1
+EOF
+RUN
+
+NAME=skipinvalid honors x86 instruction boundaries with a fresh translator
+FILE=-
+ARGS=-a x86 -b 64
+CMDS=<<EOF
+wx b80100000006b82a000000c3
+af
+e r2ghidra.skipinvalid=true
+pdg~Treated invalid
+pdg~return
+EOF
+EXPECT=<<EOF
+//WARNING: Treated invalid instruction at 0x5 as a NOP
+    return 0x2a;
+EOF
+RUN
+
+NAME=skipinvalid stops skipping at the end of r2 analysis
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 200080d2ffffffffffffffff400580d2c0035fd6
+af
+e r2ghidra.skipinvalid=true
+pdg~Treated invalid
+pdg~halt_baddata~?
+EOF
+EXPECT=<<EOF
+//WARNING: Treated invalid instruction at 0x4 as a NOP
+1
 EOF
 RUN

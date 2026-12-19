@@ -458,6 +458,47 @@ ulong fcn.10000000(ulong param_1,ulong param_2)
 EOF
 RUN
 
+NAME=arm64 function at zero takes precedence over the Reset symbol
+FILE=malloc://8
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 00040091c0035fd6
+af
+pdg
+EOF
+EXPECT=<<EOF
+
+int64_t fcn.00000000(int64_t arg1)
+
+{
+    return arg1 + 1;
+}
+
+EOF
+RUN
+
+NAME=arm function at a nonzero exception vector preserves the other default symbols
+FILE=malloc://12
+ARGS=-a arm -b 32
+CMDS=<<EOF
+s 4
+wx 2a00a0e31eff2fe1
+af get_value
+pdg
+pdgd~?symbol name="Reset"
+EOF
+EXPECT=<<EOF
+
+uint get_value(void)
+
+{
+    return 0x2a;
+}
+
+1
+EOF
+RUN
+
 NAME=stop at noreturn call before data
 FILE=bins/elf/arm-stackchk
 CMDS=<<EOF
@@ -466,6 +507,100 @@ pdg @ sym.checkval~?halt_baddata
 EOF
 EXPECT=<<EOF
 0
+EOF
+RUN
+
+# Five conditional branches in the callee reach undecodable instructions.
+# Following them from the caller would exhaust Ghidra's bad instruction limit.
+NAME=arm64 debugger entry stops at a tail call into a separately analyzed function
+FILE=malloc://262144
+ARGS=-a arm -b 64 -m 0x10477cbf0
+CMDS=<<EOF
+wx e00300911fec7c921d0080d21e0080d2e0ad0014
+wx 7f2303d5fc6fbaa9fa6701a9f85f02a980eb005480eb005480eb005480eb005480eb0054c0035fd6 @ 0x1047a8380
+wx ffffffffffffffffffffffffffffffffffffffff @ 0x1047aa100
+e cfg.debug=true
+af
+afn target @ 0x1047a8380
+pdg
+EOF
+EXPECT=<<EOF
+
+void fcn.10477cbf0(void)
+
+{
+    target();
+    return;
+}
+
+EOF
+RUN
+
+NAME=arm64 follows a direct branch to another block in the same function
+FILE=malloc://64
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 04000014
+wx 400580d2c0035fd6 @ 0x10
+af
+pdg~return
+EOF
+EXPECT=<<EOF
+    return 0x2a;
+EOF
+RUN
+
+NAME=arm64 TCHANGE instructions decode index and NB operands
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 400090d5000094d5e50f92d52c0086d5ff0380d5890194d5
+pdgsd 6~tchange
+e r2ghidra.lang=AARCH64:LE:64:AppleSilicon
+pdgsd 6~tchange~?
+e r2ghidra.lang=AARCH64:BE:64:v8A
+pdgsd 6~tchange~?
+EOF
+EXPECT=<<EOF
+0x00000000: tchangef x0, #0x2
+0x00000004: tchangeb x0, #0x0
+0x00000008: tchangef x5, #0x7f, nb
+0x0000000c: tchangeb x12, x1, nb
+0x00000010: tchangef xzr, xzr
+0x00000014: tchangeb x9, #0xc
+6
+6
+EOF
+RUN
+
+NAME=arm64 pdg follows control flow through TCHANGE instructions
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 400000b4400090d5000094d5c0035fd6
+af
+pdg~tchange~?
+pdg~halt_baddata~?
+pdg~return~?
+EOF
+EXPECT=<<EOF
+2
+0
+1
+EOF
+RUN
+
+# Bits 10 and 12 are reserved in the register and immediate forms respectively.
+NAME=arm64 TCHANGE constructors reject reserved encodings
+FILE=-
+ARGS=-a arm -b 64
+CMDS=<<EOF
+wx 800000b4810000b4c0035fd61f2003d5000480d5001090d5
+af
+pdg~halt_baddata~?
+EOF
+EXPECT=<<EOF
+2
 EOF
 RUN
 

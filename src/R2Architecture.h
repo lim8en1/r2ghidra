@@ -8,6 +8,7 @@
 #include "architecture.hh"
 
 #include "RCoreMutex.h"
+#include <set>
 
 using namespace ghidra;
 
@@ -25,13 +26,16 @@ private:
 
 	bool rawptr = false;
 	ut64 targetAddr = UT64_MAX; // entry of the function being decompiled, UT64_MAX when unknown
+	RAnalFunction *const skipInvalidIn;
+	std::set<ut64> skippedInvalid;
 
 	void loadRegisters(const Translate *translate);
 	const VarnodeData *registerVarnodeFromR2Reg(const char *regname);
 	ProtoModel *buildProtoModelFromR2CC(const char *cc);
 
 public:
-	explicit R2Architecture(RCore *core, const std::string &sleigh_id);
+	explicit R2Architecture(RCore *core, const std::string &sleigh_id, RAnalFunction *skipInvalidIn = nullptr);
+	~R2Architecture() override;
 
 	RCoreMutex *getCore() { return &coreMutex; }
 
@@ -53,6 +57,7 @@ public:
 	void setTargetFunction(ut64 addr) { targetAddr = addr; }
 	bool isTargetFunction(ut64 addr) const { return targetAddr == UT64_MAX || targetAddr == addr; }
 	ut64 getTargetFunction() const { return targetAddr; }
+	const std::set<ut64> &getSkippedInvalid() const { return skippedInvalid; }
 
 protected:
 	Translate *buildTranslator(DocumentStorage &store) override;

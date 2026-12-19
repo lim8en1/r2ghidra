@@ -88,6 +88,25 @@ pdgt
 pdgtj > function-tree.json
 ```
 
+When a basic block ends in a direct jump to a separate function identified
+by radare2, `pdg` treats it as a tail call. Jumps to blocks that belong to
+the current function stay local. Set `e r2ghidra.fixups=true` to also infer
+tail calls to imports or function entries when the block lacks a jump target.
+
+Ghidra tolerates four bad instructions per function by default. Each failed
+decode ends that path with a warning. A fifth error aborts decompilation.
+Overlapping instructions also count toward the limit. Use
+`e r2ghidra.maxbaddata=32` to allow more errors or set it to `0` to stop
+on the first one. Raising the limit can give partial output with missing paths.
+
+For best-effort decompilation, `e r2ghidra.skipinvalid=true` treats an
+undecodable instruction as a NOP when r2 has recorded its position and
+size in the current function. Each skip produces a warning with the address
+and does not count toward `maxbaddata`. Other errors still use the normal
+limit. This option defaults to `false` because skipping an instruction can
+change the apparent control flow or register values. It leaves the bytes
+and disassembly unchanged. To try it once, run `pdg @e:r2ghidra.skipinvalid=true`.
+
 With radare2 ABI 163 or newer, `pdg` inlines analyzed callees whose `inline`
 attribute is set when `r2ghidra.inline` is enabled (the default):
 
@@ -177,6 +196,11 @@ Full Sleigh IDs, such as `AARCH64:LE:64:v8A`, use the exact spelling listed by
 Aliases still require the corresponding Sleigh files to be installed; for
 example, `sh` needs the optional `SuperH4` processor, not the bundled `SuperH`.
 
+The bundled AArch64 languages decode `tchangef` and `tchangeb`. The decompiler
+shows them as opaque operations with a result register, an index and the NB
+flag. Use `pdgsd 1` to check the SLEIGH decoding if the native ARM disassembler
+shows `invalid`.
+
 The plugin leaves `cpus` unset because r2 treats a nonempty list as a strict
 allowlist, which would reject languages added through `r2ghidra.sleighhome`.
 Consequently, `e asm.cpu=?` and its CPU-name completion list are empty; use
@@ -191,13 +215,16 @@ The following config vars (for the `e` command) can be used to adjust r2ghidra's
     r2ghidra.cmt.cpp: C++ comment style
  r2ghidra.cmt.indent: Comment indent
    r2ghidra.deadcode: Include unused code and removed p-code metadata
+     r2ghidra.fixups: Infer additional tail calls from import flags and function entries
      r2ghidra.indent: Indent increment
      r2ghidra.inline: Inline functions marked with the inline attribute
        r2ghidra.lang: Custom Sleigh ID to override auto-detection (e.g. x86:LE:32:default)
     r2ghidra.linelen: Max line length
+ r2ghidra.maxbaddata: Maximum bad instructions per function (0 aborts on the first)
  r2ghidra.maximplref: Maximum number of references to an expression before showing an explicit variable.
      r2ghidra.rawptr: Show unknown globals as raw addresses instead of variables
      r2ghidra.roprop: Propagate read-only constants (0,1,2,3,4)
+ r2ghidra.skipinvalid: Treat undecodable instructions of known size as NOPs during decompilation
  r2ghidra.sleighhome: SLEIGHHOME
     r2ghidra.timeout: Run decompilation in a separate process and kill it after a specific time
     r2ghidra.verbose: Show verbose warning messages while decompiling
