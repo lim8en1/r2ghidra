@@ -195,20 +195,27 @@ static void HarvestFieldAccesses(Funcdata *func, std::stringstream &out) {
 	auto emit = [&](uint8 addr, const char *kind, const std::string &var,
 	                 const std::string &structName, const std::string &fieldName,
 	                 int8 offset, int4 width, const std::string &fieldType) {
+		// names come from r2 symbols and Ghidra types, so let PJ escape them
+		PJ *pj = pj_new ();
+		if (!pj) {
+			return;
+		}
 		if (!first) {
 			out << ",";
 		}
 		first = false;
-		out << "{";
-		out << "\"addr\":" << addr << ",";
-		out << "\"kind\":\"" << kind << "\",";
-		out << "\"var\":\"" << var << "\",";
-		out << "\"struct\":\"" << structName << "\",";
-		out << "\"field\":\"" << fieldName << "\",";
-		out << "\"offset\":" << offset << ",";
-		out << "\"width\":" << width << ",";
-		out << "\"field_type\":\"" << fieldType << "\"";
-		out << "}";
+		pj_o (pj);
+		pj_kn (pj, "addr", addr);
+		pj_ks (pj, "kind", kind);
+		pj_ks (pj, "var", var.c_str ());
+		pj_ks (pj, "struct", structName.c_str ());
+		pj_ks (pj, "field", fieldName.c_str ());
+		pj_kN (pj, "offset", offset);
+		pj_ki (pj, "width", width);
+		pj_ks (pj, "field_type", fieldType.c_str ());
+		pj_end (pj);
+		out << pj_string (pj);
+		pj_free (pj);
 	};
 
 	for (auto iter = func->beginOpMain (); iter != func->endOpMain (); ++iter) {
@@ -330,7 +337,8 @@ static void HarvestFieldAccesses(Funcdata *func, std::stringstream &out) {
 					}
 					kind = "load";
 					width = loadOut->getSize ();
-				} else if (user->code () == CPUI_STORE && user->numInput () >= 3) {
+				} else if (user->code () == CPUI_STORE && user->numInput () >= 3 && user->getIn (1) == addOut) {
+					// only a store through base+off is a field store, not one that writes the pointer itself
 					Varnode *storeVal = user->getIn (2);
 					if (!storeVal) {
 						continue;
