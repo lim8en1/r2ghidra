@@ -141,6 +141,44 @@ static bool PrototypeStorageMatches(R2Architecture &arch, const FuncProto &proto
 	return complete;
 }
 
+static RAnalVar *MatchVar(RCore *core, RAnalFunction *fcn, const HarvestVar &hv, const Harvest &h);
+
+// The decompiler hands r2's own types back through toCString, which can respell
+// them (int vs int32_t) or lose them outright: r2 function types and names the
+// type factory cannot resolve come back as uint8_t / uint8_t * or a fallback.
+// When the harvested type is the decompiler type r2's existing spelling already
+// maps to, keep r2's spelling so pdgw writes nothing it did not recover.
+static void PreferR2Spelling(R2Architecture &arch, RCore *core, RAnalFunction *fcn, const RAnalFunctionParam *sigParam,
+		const Harvest &h, bool typeLocked, HarvestVar &hv) {
+	if (hv.type.empty ()) {
+		return;
+	}
+	R2TypeFactory *tf = arch.getTypeFactory ();
+	// compare renderings, not Datatypes: an unresolved r2 name becomes an undefined
+	// byte that toCString prints as uint8_t, which parses back to a different Datatype
+	auto same = [&](const char *r2type) {
+		if (R_STR_ISEMPTY (r2type)) {
+			return false;
+		}
+		Datatype *t = tf->fromCString (r2type);
+		if (!t) {
+			// a type the factory cannot build only reaches a locked symbol as R2Scope's fallback
+			return typeLocked;
+		}
+		const std::string rendered = R2TypeFactory::toCString (t);
+		// nor can a locked symbol carry a recovery of a type with no C rendering (function types)
+		return rendered.empty () ? typeLocked : rendered == hv.type;
+	};
+	if (sigParam && same (sigParam->type)) {
+		hv.type = sigParam->type;
+		return;
+	}
+	RAnalVar *var = fcn ? MatchVar (core, fcn, hv, h) : nullptr;
+	if (var && same (var->type)) {
+		hv.type = var->type;
+	}
+}
+
 void HarvestFuncdata(R2Architecture &arch, Funcdata *func, Harvest &out) {
 	const int4 defaultSize = arch.translate->getDefaultSize ();
 	out.stackHighest = arch.getStackSpace ()->getHighest ();
@@ -154,6 +192,10 @@ void HarvestFuncdata(R2Architecture &arch, Funcdata *func, Harvest &out) {
 	out.proto.dotdotdot = proto.isDotdotdot ();
 	out.proto.noreturn = proto.isNoReturn ();
 	out.proto.retType = R2TypeFactory::toCString (proto.getOutputType ());
+	RCoreLock core (arch.getCore ());
+	RAnalFunction *fcn = r_anal_get_fcn_in (core->anal, func->getAddress ().getOffset (), R_ANAL_FCN_TYPE_NULL);
+	RAnalFunctionSignature *sig = fcn ? r_anal_function_get_signature (fcn) : nullptr;
+	int sigIndex = 0;
 	for (int4 i = 0; i < proto.numParams (); i++) {
 		ProtoParameter *param = proto.getParam (i);
 		if (!param || param->isHiddenReturn ()) {
@@ -164,8 +206,12 @@ void HarvestFuncdata(R2Architecture &arch, Funcdata *func, Harvest &out) {
 		if (!paramsMatch[i]) {
 			hv.type.clear ();
 		}
+		const RAnalFunctionParam *sigParam = sig ? (const RAnalFunctionParam *)r_list_get_n (sig->params, sigIndex) : nullptr;
+		PreferR2Spelling (arch, core, fcn, sigParam, out, param->isTypeLocked (), hv);
+		sigIndex++;
 		out.proto.params.push_back (hv);
 	}
+	r_anal_function_signature_free (sig);
 	ScopeLocal *scope = func->getScopeLocal ();
 	if (!scope) {
 		return;
@@ -184,6 +230,7 @@ void HarvestFuncdata(R2Architecture &arch, Funcdata *func, Harvest &out) {
 		}
 		HarvestVar hv;
 		FillHarvestVar (arch, sym->getName (), sym->isNameUndefined (), sym->getType (), entry->getAddr (), entry->getSize (), defaultSize, hv);
+		PreferR2Spelling (arch, core, fcn, nullptr, out, sym->isTypeLocked (), hv);
 		if ((!hv.onStack && hv.regNames.empty ()) || (hv.type.empty () && !hv.nameDefined)) {
 			continue;
 		}

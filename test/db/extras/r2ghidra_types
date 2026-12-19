@@ -2914,3 +2914,30 @@ struct.astruct2.pad_0x6=uint8_t,6,26
 {"errors":["Ghidra Decompiler Error: no variable named 'nope' in the decompiled function"]}
 EOF
 RUN
+
+NAME=pdgw keeps r2 types the decompiler cannot represent
+FILE=malloc://64
+ARGS=-a x86 -b 64 -e log.level=0
+CMDS=<<EOF
+wx 530fb61fffd689d85bc3 @ 0x10
+e r2ghidra.lang=x86:LE:64:default:gcc
+"td void cb_t(void);"
+s 0x10
+af
+afc amd64
+afva
+afvr rsi arg2 int64_t
+afvt arg2 cb_t *
+afvr rdx arg3 int64_t
+afvt arg3 nosuchtype_t
+pdgw
+afv
+afs
+EOF
+EXPECT=<<EOF
+arg int64_t arg1 @ rdi
+arg cb_t * arg2 @ rsi
+arg nosuchtype_t arg3 @ rdx
+void fcn.00000010 (int64_t arg1, cb_t *arg2, nosuchtype_t arg3);
+EOF
+RUN
