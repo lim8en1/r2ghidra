@@ -25,6 +25,7 @@ r2g_src_names = [
   'R2PrintC.cpp',
   'RCoreMutex.cpp',
   'r2harvest.cpp',
+  'r2fillstruct.cpp',
   'SleighAnalValue.cpp',
   'SleighAsm.cpp',
   'SleighInstruction.cpp',

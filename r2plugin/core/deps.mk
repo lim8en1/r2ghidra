@@ -29,6 +29,7 @@ R2GHIDRA_XPS_CXX_SRCS=\
 	R2PrintC.cpp \
 	RCoreMutex.cpp \
 	r2harvest.cpp \
+	r2fillstruct.cpp \
 	SleighAnalValue.cpp \
 	SleighAsm.cpp \
 	SleighInstruction.cpp \
