@@ -24,13 +24,21 @@ ghidra-native:
 		prepare=1; \
 	elif [ ! -f ghidra-native/patch.done ] && ! git -C ghidra-native diff --quiet; then \
 		prepare=1; \
+	else \
+		for p in packagefiles/ghidra-native/patches/*.patch; do \
+			if ! cmp -s "$$p" "ghidra-native/patches/$${p##*/}"; then \
+				echo "ghidra-native: $${p##*/} changed, re-applying the patch stack"; \
+				prepare=1; \
+			fi; \
+		done; \
 	fi; \
 	if [ "$$prepare" = 1 ]; then \
 		git -C ghidra-native stash push --include-untracked -m "r2ghidra: before updating ghidra-native to $(GHIDRA_NATIVE_REVISION)"; \
 		git -C ghidra-native checkout --detach "$$revision"; \
 		rm -f ghidra-native/patch.done; \
 	fi
-	# Local patches sort after ghidra-native's own, so its patch step applies them last
+	# Local patches sort after ghidra-native's own, so its patch step applies them last.
+	# patch.done makes that step a no-op, so a changed local patch resets the checkout above.
 	cp packagefiles/ghidra-native/patches/*.patch ghidra-native/patches/
 	$(MAKE) -C ghidra-native patch
 

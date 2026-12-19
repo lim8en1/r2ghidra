@@ -286,7 +286,7 @@ jobs:
         python -m wget https://github.com/radareorg/radare2/releases/download/${{env.R2V}}/radare2-${{env.R2V}}-w64.zip -o r2.zip
         python3 -m zipfile -e r2.zip .
         mv radare2-${{env.R2V}}-w64 radare2
-        # XXX workaround for r2-6.2.4 headers not being msvc c++ friendly (fixed in r2 master)
+        # XXX workaround for r2 release headers not being msvc c++ friendly (fixed in r2 master)
         sed -i 's/(RStrs) { NULL, NULL }/r_strs_new (NULL, NULL)/' radare2/include/libr/r_cmd.h
         pwd
     - name: batmake
@@ -348,7 +348,8 @@ jobs:
         run: |
           V=${{ steps.r2gv.outputs.branch }}
           mkdir -p w64/plugins
-          unzip -q dist/artifacts/w64/r2ghidra-$V-w64.zip -d w64/plugins
+          # the w64 zip is named after R2V, not the r2ghidra version
+          unzip -q dist/artifacts/w64/r2ghidra-*-w64.zip -d w64/plugins
           unzip -q dist/artifacts/linux-acr-ok/r2ghidra_sleigh-$V.zip -d w64/plugins
           mv w64/plugins/r2ghidra_sleigh-$V w64/plugins/r2ghidra_sleigh
           cd w64 && zip -qr ../dist/artifacts/r2ghidra-$V-windows-x86-64.zip plugins
@@ -364,11 +365,11 @@ jobs:
           prerelease: false
           files: |
             dist/artifacts/linux-deb/r2ghidra_${{ steps.r2gv.outputs.branch }}_amd64.deb
-            dist/artifacts/macos-pkg-x86_64/r2ghidra-${{ steps.r2gv.outputs.branch }}-macos-x86_64.zip
-            dist/artifacts/macos-pkg-arm64/r2ghidra-${{ steps.r2gv.outputs.branch }}-macos-arm64.zip
-            dist/artifacts/w64/r2ghidra-${{ steps.r2gv.outputs.branch }}-w64.zip
+            dist/artifacts/macos-pkg-x86_64/r2ghidra-*-macos-x86_64.zip
+            dist/artifacts/macos-pkg-arm64/r2ghidra-*-macos-arm64.zip
+            dist/artifacts/w64/r2ghidra-*-w64.zip
             dist/artifacts/tarball/r2ghidra-${{ steps.r2gv.outputs.branch }}.zip
             dist/artifacts/tarball/r2ghidra-${{ steps.r2gv.outputs.branch }}.tar.xz
             dist/artifacts/linux-acr-ok/r2ghidra_sleigh-${{ steps.r2gv.outputs.branch }}.zip
-            dist/artifacts/bindist-*/r2ghidra-${{ steps.r2gv.outputs.branch }}-*.zip
+            dist/artifacts/bindist-*/r2ghidra-*.zip
             dist/artifacts/r2ghidra-${{ steps.r2gv.outputs.branch }}-windows-x86-64.zip

@@ -9,8 +9,8 @@ index 0912e4f..f4d4b56 100644
 +#include <map>
 +
 +namespace ghidra {
-+// ptrarith/ptrsubundo oscillation fix (research/structures_r2ghidra/README.md
-+// -- confirmed via live instrumentation this session to be a genuine,
++// ptrarith/ptrsubundo oscillation fix (confirmed by instrumenting the
++// decompiler to be a genuine,
 +// non-terminating disagreement between these two rules over the same
 +// instruction when an offset lands inside a padding gap rather than a real
 +// field). Keyed on instruction address only (not (address, offset) pairs):

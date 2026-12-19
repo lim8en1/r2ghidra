@@ -8,7 +8,7 @@ prepare: ../config.h
 R2GHIDRA_VERSION=$(shell sed -n 's/^VERSION //p' ../configure.acr)
 
 ../config.h: ../config.h.acr
-	sed -e 's/@R2GHIDRA_VERSION@/$(R2GHIDRA_VERSION)/' -e 's/@USE_RXML@/1/' $< > $@
+	sed -e 's/@R2GHIDRA_VERSION@/$(R2GHIDRA_VERSION)/' $< > $@
 
 clean:
 	rm -rf obj
